@@ -143,6 +143,16 @@ if [ ! -f "$HOME/.config/zellij/config.kdl" ] && [ -f "$FILES_DIR/zellij/config.
   mkdir -p "$HOME/.config/zellij"
   cp "$FILES_DIR/zellij/config.kdl" "$HOME/.config/zellij/config.kdl"
 fi
+# The release-notes overlay covers every pane on a new zellij version and breaks
+# restore-sessions' plugin-prompt confirmation. Keep it off even in a config the
+# user already had.
+if [ -f "$HOME/.config/zellij/config.kdl" ] && \
+   ! grep -q '^show_release_notes false' "$HOME/.config/zellij/config.kdl"; then
+  sed -i 's|^// *show_release_notes false$|show_release_notes false|' "$HOME/.config/zellij/config.kdl"
+  grep -q '^show_release_notes false' "$HOME/.config/zellij/config.kdl" || \
+    printf '\nshow_release_notes false\n' >> "$HOME/.config/zellij/config.kdl"
+  echo "zellij: release notes overlay disabled"
+fi
 
 # --- claude-discord-multisession (clone upstream + apply local patch) ------
 # Pin to the commit that files/claude-discord-multisession.patch was generated
