@@ -143,6 +143,21 @@ in_only() {
 #   stdin. Only `write-chars` reaches Ink.
 # - Verify by re-dumping after the write. If the sentinel is still there,
 #   the pane focus was wrong; cycle and try again.
+# - zellij draws its release-notes / welcome overlay ("Hi there, welcome to
+#   Zellij x.y.z" + "What's new?") over every pane on the first run of a new
+#   version. $HOME is not persisted across devpod rebuilds, so after a restart
+#   that overlay covers the Claude pane in every fresh session and the sentinel
+#   grep below never matches — exactly what happened on 2026-12-02, when all 7
+#   restored sessions sat unregistered at the approval prompt.
+#   files/zellij/config.kdl now sets `show_release_notes false` (post-create.sh
+#   also turns it off in a config that already exists), which is the real fix.
+#   The sweep below still handles an overlay that slips through. It is a
+#   *floating plugin pane* (`zellij:about`, see `action dump-layout`), so it is
+#   cleared with `action hide-floating-panes`, not by sending ESC: ESC through
+#   `action write-chars` goes past the overlay into the pane, where it lands on
+#   Claude's approval prompt and cancels it, killing the session (seen on
+#   2026-12-02 while recovering DEVOPS-44898). Every fresh attach re-draws the
+#   overlay, so hide it again whenever a dump shows it.
 confirm_plugin() {
   local session=$1 pidfile dump cpid sent=0
   pidfile=$(mktemp); dump=$(mktemp)
@@ -154,13 +169,21 @@ confirm_plugin() {
   # Claude prompt.
   sleep 3
   cpid=$(cat "$pidfile" 2>/dev/null)
+  env -u ZELLIJ -u ZELLIJ_SESSION_NAME "$ZELLIJ" -s "$session" action hide-floating-panes 2>/dev/null
   # Claude can take 10s+ to draw the prompt (longer when resuming a big
-  # transcript), so sweep the panes for ~30s rather than once.
-  for _ in $(seq 1 30); do
+  # transcript), so sweep the panes for ~40s rather than once.
+  for _ in $(seq 1 40); do
     # A dump that fails leaves the previous file in place; remove it first
     # so a stale screen never counts as "prompt seen".
     rm -f "$dump"
     env -u ZELLIJ -u ZELLIJ_SESSION_NAME "$ZELLIJ" -s "$session" action dump-screen --path "$dump" 2>/dev/null
+    # zellij's release-notes overlay hides whatever the pane holds. Hide it
+    # and re-dump the same pane rather than cycling away from it.
+    if grep -qE 'welcome to Zellij|What'\''s new\?' "$dump" 2>/dev/null; then
+      env -u ZELLIJ -u ZELLIJ_SESSION_NAME "$ZELLIJ" -s "$session" action hide-floating-panes 2>/dev/null
+      sleep 1
+      continue
+    fi
     # Match on the plugin identifier + footer — neither wraps across lines.
     if grep -q 'plugin:discord@danielfbm-discord' "$dump" 2>/dev/null && \
        grep -q 'Enter to confirm' "$dump" 2>/dev/null; then
