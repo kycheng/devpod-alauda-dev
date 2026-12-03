@@ -4,6 +4,10 @@ DevPod configuration for Alauda-style development.
 
 The repo is intentionally free of internal hostnames and credentials — those come from `$ACP_DEFAULT_USER`, `$ACP_DEFAULT_PASS`, etc., sourced at shell startup from `/workspaces/.claude/devpod.env` (gitignored, per-user).
 
+## On every container start (`.devcontainer/post-start.sh`)
+
+Starts code-server, then in the background restores Discord-bound sessions (`restore-sessions --active-within 72`) and updates Claude Code. Nothing here blocks startup. Logs: `/workspaces/.claude/logs/post-start.log`. Set `RESTORE_ACTIVE_HOURS=0` in `/workspaces/.claude/devpod.env` to turn the restore off, or to another number to change the window.
+
 ## What's auto-installed (via `.devcontainer/post-create.sh`)
 
 | Component | Path | Notes |
@@ -11,7 +15,7 @@ The repo is intentionally free of internal hostnames and credentials — those c
 | Go 1.26.4 | `/usr/local/go` | Tarball install, SHA256-pinned. Replaces base image's Go 1.24 since the upstream image registry only publishes `:1.24`. |
 | Claude Code | `/workspaces/.local/bin/claude` | Persistent across rebuilds via `/workspaces`. |
 | kubectl | `/workspaces/.local/bin/kubectl` | Latest stable from `dl.k8s.io`. |
-| code-server | `/workspaces/.local/bin/code-server` | Persistent install; auto-launched on port 8443. |
+| code-server | `/workspaces/.local/bin/code-server` | Persistent standalone install; launched on port 8443 by `post-start.sh`. |
 | tmux | system apt | Convenience. |
 | zellij 0.44.3 | `/workspaces/bin/zellij` | Plus user config seeded from `.devcontainer/files/zellij/config.kdl` (never overwritten). |
 | claude-discord-multisession | `/workspaces/claude-discord-multisession` | Cloned from upstream `github.com/danielfbm/claude-discord-multisession`, with local patches from `.devcontainer/files/claude-discord-multisession.patch` applied. |

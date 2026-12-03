@@ -32,9 +32,13 @@
 #   the display part is truncated, the trailing -<sid> is kept.
 # - Success is checked in daemon.log (`register outcome=ok`), not assumed.
 #
+# --active-within <hours> only restores bindings whose newest transcript was
+# written in that window; bindings without a transcript are skipped. Used by
+# post-start.sh so a restart does not launch stale or empty sessions.
+#
 # Usage:
 #   restore-sessions [--dry-run] [--only <sid>[,<sid>...]] [--skip-confirm]
-#                    [--fresh] [--session <uuid>]
+#                    [--fresh] [--session <uuid>] [--active-within <hours>]
 #   restore-sessions --find <text>   # list bindings whose cwd matches <text>
 
 set -uo pipefail
@@ -53,6 +57,7 @@ ONLY=""
 FRESH=0
 SESSION_ID=""
 FIND=""
+ACTIVE_HOURS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -62,13 +67,20 @@ while [ $# -gt 0 ]; do
     --fresh) FRESH=1 ;;
     --session) shift; SESSION_ID=$1 ;;
     --find) shift; FIND=$1 ;;
+    --active-within) shift; ACTIVE_HOURS=${1:-} ;;
     -h|--help)
-      sed -n '2,41p' "$0"; exit 0 ;;
+      sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
+if [ -n "$ACTIVE_HOURS" ] && ! [[ "$ACTIVE_HOURS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "❌ --active-within needs a positive number of hours" >&2; exit 2
+fi
+if [ -n "$ACTIVE_HOURS" ] && { [ "$FRESH" = 1 ] || [ -n "$SESSION_ID" ]; }; then
+  echo "❌ --active-within cannot be combined with --fresh or --session" >&2; exit 2
+fi
 if [ -n "$FIND" ]; then
   jq -r --arg f "$FIND" 'to_entries[] | select(.value.cwd | contains($f))
     | "\(.key)\t\(.value.thread_id)\t\(.value.cwd)"' "$BINDINGS"
@@ -100,6 +112,14 @@ latest_transcript() {
   dir="$CONFIG_DIR/projects/$slug"
   [ -d "$dir" ] || return 0
   ls -t "$dir"/*.jsonl 2>/dev/null | head -1 | xargs -r basename | sed 's/\.jsonl$//'
+}
+
+# True when the transcript was written within the last $ACTIVE_HOURS hours.
+recently_active() {
+  local slug
+  [ -n "$2" ] || return 1
+  slug=$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')
+  [ -n "$(find "$CONFIG_DIR/projects/$slug/$2.jsonl" -mmin "-$((ACTIVE_HOURS * 60))" 2>/dev/null)" ]
 }
 
 if [ ! -f "$BINDINGS" ]; then
@@ -265,6 +285,9 @@ restore_one() {
   if [ "$FRESH" != 1 ]; then
     resume_id=${SESSION_ID:-$(latest_transcript "$cwd")}
     [ -n "$resume_id" ] && resume_arg="--resume $resume_id"
+  fi
+  if [ -n "$ACTIVE_HOURS" ] && ! recently_active "$cwd" "$resume_id"; then
+    printf '  ⏭  %s  not active in the last %sh: %s\n' "$sid" "$ACTIVE_HOURS" "$cwd"; return
   fi
 
   if is_dm_cwd "$cwd"; then

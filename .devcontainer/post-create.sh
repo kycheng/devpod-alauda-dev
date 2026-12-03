@@ -23,15 +23,14 @@ retry() {
 }
 
 # --- Claude Code -----------------------------------------------------------
-# Always run the installer: it fetches the latest release, so a rebuild also
-# upgrades the persisted copy under /workspaces (the auto-updater only writes
-# to $HOME, which does not survive rebuilds).
-if [ -f /workspaces/.local/bin/claude ]; then
-  echo "Updating Claude Code (current: $(/workspaces/.local/bin/claude --version 2>/dev/null))..."
+# Install only when missing. Upgrades run in the background from post-start.sh:
+# the binary is ~420MB and must not hold up `devpod up` / `devpod ssh`.
+if [ -x /workspaces/.local/bin/claude ]; then
+  echo "Claude Code already installed, skipping (post-start.sh updates it)"
 else
   echo "Installing Claude Code..."
+  retry 5 5 timeout 900 bash -c 'set -o pipefail; export HOME=/workspaces; curl -fsSL --max-time 60 https://claude.ai/install.sh | bash'
 fi
-retry 5 5 bash -c 'export HOME=/workspaces && curl -fsSL https://claude.ai/install.sh | bash'
 
 # --- Codex CLI --------------------------------------------------------------
 # Static musl binary from GitHub releases (no node in this image). Versioned
@@ -88,10 +87,13 @@ else
 fi
 
 # --- code-server (persistent install) --------------------------------------
-if [ ! -f /workspaces/.local/bin/code-server ]; then
+# --method standalone is required: the default method installs a .deb into
+# /usr, ignores --prefix, and is lost (and re-downloaded) on every rebuild.
+if [ ! -x /workspaces/.local/bin/code-server ]; then
   echo "Installing code-server to /workspaces/.local..."
-  mkdir -p /workspaces/.local/lib/code-server
-  retry 5 5 bash -c 'curl -fsSL https://code-server.dev/install.sh | sh -s -- --prefix=/workspaces/.local'
+  retry 3 5 timeout 900 bash -c 'set -o pipefail; curl -fsSL --max-time 60 https://code-server.dev/install.sh | sh -s -- --method standalone --prefix=/workspaces/.local'
+  # The installer caches the release tarball in $HOME; it is not needed again.
+  rm -rf "$HOME/.cache/code-server"
 else
   echo "code-server already installed, skipping"
 fi
