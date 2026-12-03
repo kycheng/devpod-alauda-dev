@@ -68,8 +68,9 @@ jobs:
           test -x /workspaces/bin/zellij
           /workspaces/bin/zellij --version | grep -F '0.44.3'
           test -x /workspaces/.local/bin/kubectl
-          # code-server install path varies (standalone vs distro pkg); just check it's somewhere on PATH
-          sudo -u vscode -H bash -lc 'command -v code-server'
+          # must live on the persistent volume, or every rebuild re-downloads it
+          test -x /workspaces/.local/bin/code-server
+          /workspaces/.local/bin/code-server --version
           # claude installs under HOME=/workspaces when post-create sets that
           sudo -u vscode -H bash -lc 'command -v claude || test -x /workspaces/.local/bin/claude'
           # codex: static binary from GitHub releases, CODEX_HOME user-writable
@@ -116,6 +117,15 @@ jobs:
           grep -q 'Go go1.26.4 already installed, skipping' /tmp/warm.log
           # zellij didn't re-download
           grep -q 'zellij already installed, skipping' /tmp/warm.log
-          # codex didn't re-download; claude installer re-ran as an update
+          # codex, claude and code-server didn't re-download
           grep -q 'Codex already at rust-v' /tmp/warm.log
-          grep -q 'Updating Claude Code' /tmp/warm.log
+          grep -q 'Claude Code already installed, skipping' /tmp/warm.log
+          grep -q 'code-server already installed, skipping' /tmp/warm.log
+
+      - name: post-start returns quickly and starts code-server
+        run: |
+          set -eux
+          sudo -u vscode -H timeout 20 bash -lc "cd '$GITHUB_WORKSPACE' && bash .devcontainer/post-start.sh"
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8443/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8443/healthz
+          grep -q 'no bindings.json, nothing to restore' /workspaces/.claude/logs/post-start.log
