@@ -48,7 +48,7 @@ for path in glob.glob(os.path.join(sessions_dir, "*.json")):
         data = json.load(open(path))
     except Exception:
         continue
-    if data.get("cwd") == workspace and data.get("sessionId"):
+    if data.get("cwd") == workspace and data.get("sessionId") and data.get("kind") != "bg":
         candidates.append((os.path.getmtime(path), data["sessionId"]))
 if candidates:
     print(max(candidates)[1])
